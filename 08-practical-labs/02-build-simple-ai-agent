@@ -1,0 +1,551 @@
+# Lab 02: Build a Simple AI Agent Using Claude
+
+## 1. Objective
+
+In this lab, we will build a basic AI agent using Python and the Claude API.
+
+We will learn:
+
+- What an AI agent is.
+- Difference between an LLM chatbot and an AI agent.
+- How to configure system prompts.
+- How to maintain conversation history.
+- How to implement tool calling.
+- How Claude decides when to use tools.
+- How Python executes tool operations.
+- How to build a simple DevOps assistant.
+
+## 2. What is an AI Agent?
+
+An AI agent is an application that uses an AI model to understand a request, decide what to do, and perform tasks using available tools.
+
+An agent can:
+
+1. Receive a user request.
+2. Understand the request.
+3. Decide whether a tool is required.
+4. Call an available tool.
+5. Process the tool result.
+6. Generate a response.
+
+### Example
+
+Imagine a user asks:
+
+```text
+Check whether my application is running.
+```
+
+A normal chatbot might explain how to check application status.
+
+An AI agent with an application-health tool can:
+
+1. Understand the request.
+2. Call the health-check tool.
+3. Execute the health check.
+4. Read the result.
+5. Report whether the application is healthy.
+
+## 3. Chatbot vs AI Agent
+
+| Chatbot | AI Agent |
+|---|---|
+| Primarily responds to messages | Can perform tasks using tools |
+| Usually provides information | Can take authorized actions |
+| May not maintain task state | Can maintain state and work through steps |
+| Example: Explain Kubernetes | Example: Check Kubernetes pod status |
+
+Note: An AI agent still uses an LLM. Tool access and application logic extend the model's capabilities.
+
+## 4. Architecture
+
+Our simple agent will use the following architecture:
+
+```text
+          User
+            |
+            v
+     Python Application
+            |
+            v
+       Claude API
+            |
+            v
+    Understand Request
+            |
+            v
+      Tool Required?
+         /     \
+       Yes      No
+        |        |
+        v        v
+    Tool Call   Response
+        |
+        v
+    Python Tool
+    Execution
+        |
+        v
+    Tool Result
+        |
+        v
+     Claude API
+        |
+        v
+    Final Response
+```
+
+## 5. Project Structure
+
+Create the project:
+
+```bash
+mkdir simple-ai-agent
+cd simple-ai-agent
+```
+
+Directory structure:
+
+```text
+simple-ai-agent/
+│
+├── agent.py
+├── tools.py
+├── requirements.txt
+├── .env
+├── .gitignore
+└── README.md
+```
+
+## 6. Install Dependencies
+
+Create `requirements.txt`:
+
+```text
+anthropic
+python-dotenv
+```
+
+Install:
+
+```bash
+pip install -r requirements.txt
+```
+
+Configure `.env`:
+
+```env
+ANTHROPIC_API_KEY=your_api_key_here
+```
+
+Create `.gitignore`:
+
+```gitignore
+.env
+venv/
+__pycache__/
+*.pyc
+```
+
+Use the API key created in Lab 01. Never commit it to Git.
+
+## 7. Create the First Tool
+
+Create `tools.py`.
+
+We will build a simple Python tool that checks application health.
+
+```python
+import requests
+
+def check_application_health(url):
+
+    try:
+        response = requests.get(url, timeout=5)
+
+        if response.status_code == 200:
+            return {
+                "status": "healthy",
+                "http_status": response.status_code
+            }
+
+        return {
+            "status": "unhealthy",
+            "http_status": response.status_code
+        }
+
+    except requests.RequestException as error:
+
+        return {
+            "status": "unreachable",
+            "error": str(error)
+        }
+```
+
+Install the additional dependency:
+
+```bash
+pip install requests
+```
+
+Update `requirements.txt`:
+
+```text
+anthropic
+python-dotenv
+requests
+```
+
+Our tool checks an HTTP endpoint and returns the result.
+
+## 8. Create the AI Agent
+
+Create `agent.py`.
+
+```python
+import os
+import json
+import anthropic
+
+from dotenv import load_dotenv
+from tools import check_application_health
+
+load_dotenv()
+
+client = anthropic.Anthropic(
+    api_key=os.getenv("ANTHROPIC_API_KEY")
+)
+
+MODEL = "claude-sonnet-4-5"
+
+conversation = []
+
+tools = [
+    {
+        "name": "check_application_health",
+        "description": "Check the HTTP health of an application URL.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string",
+                    "description": "The application health endpoint URL."
+                }
+            },
+            "required": ["url"]
+        }
+    }
+]
+
+
+def execute_tool(name, tool_input):
+
+    if name == "check_application_health":
+        return check_application_health(
+            tool_input["url"]
+        )
+
+    return {"error": "Unknown tool"}
+
+
+def run_agent(user_input):
+
+    conversation.append({
+        "role": "user",
+        "content": user_input
+    })
+
+    while True:
+
+        response = client.messages.create(
+            model=MODEL,
+            max_tokens=1000,
+            system=(
+                "You are a DevOps AI assistant. "
+                "Use available tools when required. "
+                "Only check URLs explicitly provided by the user. "
+                "Never claim that a tool was executed unless it was."
+            ),
+            tools=tools,
+            messages=conversation
+        )
+
+        conversation.append({
+            "role": "assistant",
+            "content": response.content
+        })
+
+        if response.stop_reason == "end_turn":
+            for block in response.content:
+                if block.type == "text":
+                    print("\nClaude:", block.text)
+
+            break
+
+        if response.stop_reason != "tool_use":
+            print("Agent stopped:", response.stop_reason)
+            break
+
+        tool_results = []
+
+        for block in response.content:
+
+            if block.type == "tool_use":
+
+                print("\nExecuting tool:", block.name)
+
+                result = execute_tool(
+                    block.name,
+                    block.input
+                )
+
+                tool_results.append({
+                    "type": "tool_result",
+                    "tool_use_id": block.id,
+                    "content": json.dumps(result)
+                })
+
+        conversation.append({
+            "role": "user",
+            "content": tool_results
+        })
+
+
+print("DevOps AI Agent")
+print("Type exit to quit")
+
+while True:
+
+    user_input = input("\nYou: ")
+
+    if user_input.lower() == "exit":
+        break
+
+    try:
+        run_agent(user_input)
+
+    except anthropic.APIError as error:
+        print("Claude API error:", error)
+```
+
+The example uses a specific Claude model identifier. Verify that it is available to your API account before execution.
+
+## 9. Understand the Important Components
+
+### 9.1 Tool Definition
+
+```python
+tools = [
+    {
+        "name": "check_application_health",
+        "description": "Check the HTTP health of an application URL."
+    }
+]
+```
+
+The tool definition tells Claude which operation is available and what it does.
+
+The complete tool definition also contains an input schema that specifies the expected arguments.
+
+### 9.2 Tool Execution
+
+```python
+result = execute_tool(
+    block.name,
+    block.input
+)
+```
+
+Claude does not directly execute our Python function.
+
+Instead:
+
+1. Claude requests a tool call.
+2. Python receives the tool request.
+3. Python executes the corresponding function.
+4. Python sends the result back to Claude.
+
+This separation is important for security.
+
+### 9.3 Conversation History
+
+```python
+conversation.append({
+    "role": "user",
+    "content": user_input
+})
+```
+
+We maintain previous messages so Claude can understand the conversation context.
+
+Without conversation history, each request would be independent.
+
+### 9.4 Tool Results
+
+```python
+conversation.append({
+    "role": "user",
+    "content": tool_results
+})
+```
+
+The tool result is returned to Claude using the corresponding tool-use ID.
+
+Claude can then generate a final response using the tool output.
+
+## 10. Execute the AI Agent
+
+Run:
+
+```bash
+python agent.py
+```
+
+Example:
+
+```text
+DevOps AI Agent
+Type exit to quit
+
+You: Check whether https://example.com is healthy.
+
+Executing tool: check_application_health
+
+Claude: The application is reachable and returned HTTP 200.
+```
+
+The actual result depends on the endpoint response.
+
+## 11. How Tool Calling Works
+
+The complete tool-calling cycle:
+
+```text
+1. User sends request
+          |
+          v
+2. Claude receives request
+          |
+          v
+3. Claude selects a tool
+          |
+          v
+4. Python receives tool_use
+          |
+          v
+5. Python executes function
+          |
+          v
+6. Python sends tool_result
+          |
+          v
+7. Claude processes result
+          |
+          v
+8. Claude generates final response
+```
+
+Important:
+
+Claude decides whether to request a tool call. Your Python application controls whether the requested tool is actually executed.
+
+## 12. Security Considerations
+
+Our example is intentionally simple. Before using this pattern in production:
+
+1. Validate URLs against an explicit allowlist.
+2. Block private, loopback, and internal network destinations unless explicitly required.
+3. Implement request timeouts.
+4. Restrict tool permissions.
+5. Validate every tool argument.
+6. Limit the number of tool calls.
+7. Avoid exposing credentials in tool results.
+8. Log tool execution and failures safely.
+9. Implement authorization outside the LLM.
+10. Require human approval for sensitive operations.
+
+The URL allowlist and network restrictions are particularly important because unrestricted URL fetching can introduce Server-Side Request Forgery (SSRF) risks.
+
+## 13. Hands-on Exercises
+
+### Exercise 1: Application Health
+
+Ask the agent to check:
+
+```text
+https://example.com
+```
+
+Observe how Claude requests the health-check tool.
+
+### Exercise 2: Add a Second Tool
+
+Create a Python function that returns the current system platform.
+
+Example:
+
+```python
+import platform
+
+def get_system_information():
+
+    return {
+        "system": platform.system(),
+        "release": platform.release(),
+        "architecture": platform.machine()
+    }
+```
+
+Register this function as another Claude tool.
+
+### Exercise 3: Add a Third Tool
+
+Create a tool that returns the Python version.
+
+### Exercise 4: Conversation Memory
+
+Ask:
+
+```text
+What is the purpose of a health-check endpoint?
+```
+
+Then ask:
+
+```text
+How does it help in Kubernetes?
+```
+
+Observe how Claude uses previous conversation history.
+
+### Exercise 5: Error Handling
+
+Test:
+- Invalid URLs.
+- Unreachable endpoints.
+- HTTP 404 responses.
+- API authentication failures.
+
+## 14. Key Takeaways
+
+1. An AI agent combines an LLM with application logic and tools.
+2. Claude can request tool execution through tool calling.
+3. Python executes the actual functions.
+4. Tool results are returned to Claude.
+5. Conversation history helps maintain context.
+6. Tool permissions must be restricted.
+7. Tool arguments must be validated.
+8. The application, not the LLM, must enforce security controls.
+
+## 15. Interview Questions
+
+1. What is an AI agent?
+2. What is the difference between an AI chatbot and an AI agent?
+3. What is tool calling in Claude?
+4. Does Claude directly execute Python functions?
+5. Explain the tool-calling lifecycle.
+6. How do you maintain conversation history?
+7. What is the purpose of a tool input schema?
+8. How would you secure an AI agent with access to external APIs?
+9. What is SSRF and why is it relevant to URL-fetching tools?
+10. How would you extend this agent to monitor Kubernetes applications?

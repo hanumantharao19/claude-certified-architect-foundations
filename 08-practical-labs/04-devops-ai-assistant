@@ -1,0 +1,658 @@
+# Lab 04: Build a DevOps AI Assistant
+
+## 1. Objective
+
+In this lab, we will build a simple AI-powered DevOps Assistant using Python and the Claude API.
+
+The assistant will help DevOps and SRE engineers with common operational activities.
+
+It will be able to:
+
+- Check application health.
+- Analyze application logs.
+- Identify common errors.
+- Explain Kubernetes pod status.
+- Suggest troubleshooting commands.
+- Provide incident investigation recommendations.
+
+**Expected outcome:** Build a practical AI assistant that combines an LLM with Python-based DevOps tools.
+
+---
+
+## 2. Architecture
+
+The DevOps AI Assistant follows this architecture:
+
+```text
+                 DevOps Engineer
+                        |
+                        |
+                  Python CLI
+                        |
+                        |
+                 Claude API
+                        |
+                 Understand Request
+                        |
+                  Tool Selection
+                        |
+             Python DevOps Functions
+                        |
+          +-------------+-------------+
+          |             |             |
+      App Health     Log Analysis   K8s Status
+          |             |             |
+          +-------------+-------------+
+                        |
+                  Tool Results
+                        |
+                   Claude API
+                        |
+                 Final Explanation
+                        |
+                  DevOps Engineer
+```
+
+### Main Components
+
+| Component | Responsibility |
+|---|---|
+| Python CLI | Accepts user questions |
+| Claude API | Understands questions and generates responses |
+| DevOps functions | Executes predefined operational checks |
+| Tool calling | Allows Claude to request specific functions |
+| Final response | Explains results and suggests next steps |
+
+---
+
+## 3. Prerequisites
+
+Before starting, make sure you have:
+
+- Python 3.10 or later.
+- Basic Python knowledge.
+- Claude API key.
+- Basic Linux knowledge.
+- Basic Docker and Kubernetes knowledge.
+- Understanding of REST APIs.
+
+---
+
+## 4. Project Structure
+
+Create the following project structure:
+
+```text
+devops-ai-assistant/
+│
+├── app.py
+├── devops_tools.py
+├── requirements.txt
+├── .env
+├── .gitignore
+└── README.md
+```
+
+### File Responsibilities
+
+| File | Purpose |
+|---|---|
+| app.py | Main application and Claude integration |
+| devops_tools.py | DevOps operational functions |
+| requirements.txt | Python dependencies |
+| .env | Stores API key |
+| .gitignore | Prevents sensitive files from being committed |
+| README.md | Project documentation |
+
+---
+
+## 5. Create Python Environment
+
+Create the project directory:
+
+```bash
+mkdir devops-ai-assistant
+cd devops-ai-assistant
+```
+
+Create a virtual environment:
+
+```bash
+python -m venv venv
+```
+
+Activate it on Windows Git Bash:
+
+```bash
+source venv/Scripts/activate
+```
+
+On Linux:
+
+```bash
+source venv/bin/activate
+```
+
+---
+
+## 6. Install Dependencies
+
+Create `requirements.txt`:
+
+```text
+anthropic
+python-dotenv
+requests
+```
+
+Install dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+---
+
+## 7. Configure Claude API
+
+Create a `.env` file:
+
+```text
+ANTHROPIC_API_KEY=your-api-key-here
+```
+
+Create `.gitignore`:
+
+```text
+.env
+venv/
+__pycache__/
+*.pyc
+```
+
+**Important:** Never commit API keys to GitHub. Use a secret manager or your CI/CD platform's protected variables when deploying this application.
+
+---
+
+## 8. Build DevOps Functions
+
+Create `devops_tools.py`.
+
+We will implement three basic DevOps functions.
+
+### Function 1: Application Health Check
+
+```python
+import requests
+
+
+def check_application_health(url):
+
+    try:
+        response = requests.get(url, timeout=5)
+
+        return {
+            "url": url,
+            "status_code": response.status_code,
+            "healthy": response.ok
+        }
+
+    except requests.RequestException as error:
+
+        return {
+            "url": url,
+            "healthy": False,
+            "error": str(error)
+        }
+```
+
+This function checks whether an application endpoint is responding successfully.
+
+### Function 2: Application Log Analysis
+
+Add the following function to `devops_tools.py`:
+
+```python
+def analyze_logs(log_content):
+
+    lines = log_content.splitlines()
+
+    errors = [
+        line for line in lines
+        if "ERROR" in line.upper()
+    ]
+
+    warnings = [
+        line for line in lines
+        if "WARNING" in line.upper()
+    ]
+
+    return {
+        "total_lines": len(lines),
+        "error_count": len(errors),
+        "warning_count": len(warnings),
+        "errors": errors,
+        "warnings": warnings
+    }
+```
+
+This function identifies error and warning messages in application logs.
+
+### Function 3: Kubernetes Pod Status
+
+Add the following function:
+
+```python
+def get_kubernetes_pods():
+
+    import subprocess
+
+    try:
+        result = subprocess.run(
+            ["kubectl", "get", "pods", "-o", "wide"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=True
+        )
+
+        return {
+            "success": True,
+            "pods": result.stdout
+        }
+
+    except subprocess.SubprocessError as error:
+
+        return {
+            "success": False,
+            "error": str(error)
+        }
+```
+
+This function executes a read-only Kubernetes command and returns pod information.
+
+**Note:** This example assumes `kubectl` is installed and configured. In production, use a restricted Kubernetes service account with read-only RBAC permissions.
+
+---
+
+## 9. Integrate Claude API
+
+Create `app.py`.
+
+```python
+import os
+import json
+import anthropic
+
+from dotenv import load_dotenv
+
+from devops_tools import (
+    check_application_health,
+    analyze_logs,
+    get_kubernetes_pods
+)
+
+load_dotenv()
+
+client = anthropic.Anthropic(
+    api_key=os.getenv("ANTHROPIC_API_KEY")
+)
+
+tools = [
+    {
+        "name": "check_application_health",
+        "description": "Check the health of an approved application endpoint.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string",
+                    "description": "Approved application health URL"
+                }
+            },
+            "required": ["url"]
+        }
+    },
+    {
+        "name": "analyze_logs",
+        "description": "Analyze application logs and identify errors and warnings.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "log_content": {
+                    "type": "string",
+                    "description": "Application log content"
+                }
+            },
+            "required": ["log_content"]
+        }
+    },
+    {
+        "name": "get_kubernetes_pods",
+        "description": "Get Kubernetes pod status from the configured cluster.",
+        "input_schema": {
+            "type": "object",
+            "properties": {},
+            "required": []
+        }
+    }
+]
+
+
+def execute_tool(name, inputs):
+
+    if name == "check_application_health":
+        return check_application_health(**inputs)
+
+    elif name == "analyze_logs":
+        return analyze_logs(**inputs)
+
+    elif name == "get_kubernetes_pods":
+        return get_kubernetes_pods()
+
+    return {"error": "Unknown tool"}
+
+
+def ask_claude(question):
+
+    messages = [
+        {
+            "role": "user",
+            "content": question
+        }
+    ]
+
+    while True:
+
+        response = client.messages.create(
+            model="claude-sonnet-4-5",
+            max_tokens=1500,
+            system=(
+                "You are a DevOps and SRE assistant. "
+                "Use available tools when operational information is needed. "
+                "Explain findings clearly. Never claim that an action was "
+                "executed unless a tool result confirms it."
+            ),
+            tools=tools,
+            messages=messages
+        )
+
+        messages.append({
+            "role": "assistant",
+            "content": response.content
+        })
+
+        tool_uses = [
+            block for block in response.content
+            if block.type == "tool_use"
+        ]
+
+        if not tool_uses:
+            for block in response.content:
+                if block.type == "text":
+                    print("\nAI Assistant:", block.text)
+            break
+
+        tool_results = []
+
+        for tool_use in tool_uses:
+
+            print(f"\nExecuting tool: {tool_use.name}")
+
+            result = execute_tool(
+                tool_use.name,
+                tool_use.input
+            )
+
+            tool_results.append({
+                "type": "tool_result",
+                "tool_use_id": tool_use.id,
+                "content": json.dumps(result)
+            })
+
+        messages.append({
+            "role": "user",
+            "content": tool_results
+        })
+
+
+if __name__ == "__main__":
+
+    print("DevOps AI Assistant Started")
+
+    while True:
+
+        question = input("\nAsk DevOps question (type exit to quit): ")
+
+        if question.lower() == "exit":
+            break
+
+        ask_claude(question)
+```
+
+**Model note:** Check the Anthropic documentation for the currently available model ID before running the example. Replace `claude-sonnet-4-5` if necessary.
+
+---
+
+## 10. Run the Application
+
+Start the assistant:
+
+```bash
+python app.py
+```
+
+Example:
+
+```text
+DevOps AI Assistant Started
+
+Ask DevOps question (type exit to quit):
+```
+
+### Test Case 1: Application Health
+
+Input:
+
+```text
+Check whether https://example.com is healthy.
+```
+
+Expected behavior:
+
+1. Claude understands the request.
+2. Claude selects `check_application_health`.
+3. Python executes the function.
+4. The function returns the HTTP response.
+5. Claude explains the result.
+
+### Test Case 2: Log Analysis
+
+Input:
+
+```text
+Analyze these application logs:
+
+INFO Application started
+WARNING Database response is slow
+ERROR Database connection failed
+INFO Retrying database connection
+ERROR Connection timeout
+```
+
+Expected behavior:
+
+- Identify error messages.
+- Identify warning messages.
+- Count errors and warnings.
+- Explain possible causes.
+- Suggest troubleshooting steps.
+
+### Test Case 3: Kubernetes Pod Status
+
+Input:
+
+```text
+Check Kubernetes pod status and identify any unhealthy pods.
+```
+
+Expected behavior:
+
+1. Claude selects the Kubernetes tool.
+2. Python runs `kubectl get pods -o wide`.
+3. The output is returned to Claude.
+4. Claude explains pod states and possible troubleshooting steps.
+
+---
+
+## 11. How Tool Calling Works
+
+This is one of the most important concepts in agentic AI.
+
+Claude does not directly execute Python functions.
+
+Instead, the workflow is:
+
+1. User submits a question.
+2. Claude receives the question and tool definitions.
+3. Claude decides whether a tool is required.
+4. Claude returns a `tool_use` request.
+5. Python receives the tool request.
+6. Python executes the corresponding function.
+7. Python sends the result back using `tool_result`.
+8. Claude analyzes the result.
+9. Claude generates a final response.
+
+```text
+User Request
+     |
+     v
+Claude API
+     |
+     v
+Tool Selection
+     |
+     v
+tool_use
+     |
+     v
+Python Application
+     |
+     v
+DevOps Function
+     |
+     v
+Tool Result
+     |
+     v
+Claude API
+     |
+     v
+Final Answer
+```
+
+**Important:** Tool calling is a request-and-response process. Your Python application controls which functions actually execute.
+
+---
+
+## 12. Real-Time DevOps Use Cases
+
+The same architecture can be extended to support more operational activities.
+
+| Use Case | Possible Integration |
+|---|---|
+| Application monitoring | Prometheus API |
+| Log analysis | Cloud Logging / Elasticsearch |
+| Kubernetes troubleshooting | Kubernetes API |
+| Infrastructure checks | Terraform |
+| CI/CD investigation | GitLab API / GitHub API |
+| Cloud resource checks | AWS SDK / Google Cloud SDK |
+| Incident investigation | Monitoring and logging APIs |
+| Deployment analysis | Kubernetes and CI/CD APIs |
+
+### Example: GCP Integration
+
+For a GCP environment, additional tools could be developed to:
+
+- Read Cloud Logging entries.
+- Check Cloud Run service status.
+- Inspect GKE workloads.
+- Review BigQuery job failures.
+- Identify Cloud Scheduler execution failures.
+
+The assistant should receive only the minimum permissions needed for each operation.
+
+---
+
+## 13. Security Best Practices
+
+An AI-powered DevOps assistant can access sensitive infrastructure information. Security must be part of the design.
+
+Follow these practices:
+
+1. Use least-privilege IAM permissions.
+2. Keep API keys in Secret Manager or environment variables.
+3. Never expose credentials in prompts or logs.
+4. Restrict application health checks to approved endpoints.
+5. Restrict Kubernetes access using RBAC.
+6. Validate all tool inputs.
+7. Use read-only permissions wherever possible.
+8. Require human approval for infrastructure changes.
+9. Maintain audit logs of tool execution.
+10. Never allow unrestricted shell command execution.
+
+**Production warning:** The example is a learning project, not a production-ready incident management system. Add authentication, authorization, input validation, network restrictions, timeouts, audit logging, and approval workflows before using it in a real environment.
+
+---
+
+## 14. Hands-On Exercises
+
+Try extending the assistant with these exercises.
+
+### Beginner
+
+- Add a Docker container status function.
+- Add a Linux disk usage function.
+- Add a function to check CPU and memory usage.
+- Improve log analysis to identify different error patterns.
+
+### Intermediate
+
+- Integrate Prometheus metrics.
+- Read logs from Google Cloud Logging.
+- Check Kubernetes deployment status.
+- Integrate GitLab pipeline status.
+- Generate an incident summary.
+
+### Advanced
+
+- Integrate an MCP server.
+- Add human approval before deployment.
+- Integrate Terraform plan analysis.
+- Build a web interface using FastAPI.
+- Store incident investigation history in PostgreSQL.
+- Add monitoring and audit logging for the assistant itself.
+
+---
+
+## 15. Interview Questions
+
+**Q1. What is a DevOps AI Assistant?**
+
+An AI-powered application that helps DevOps engineers perform operational checks, analyze logs, investigate failures, and understand infrastructure issues.
+
+**Q2. How does Claude interact with Python functions?**
+
+Claude uses tool calling. It requests a function through a `tool_use` response, and the Python application executes the function and returns the result.
+
+**Q3. Does Claude directly execute kubectl commands?**
+
+No. Claude requests the registered tool. The Python application executes the command and returns the output.
+
+**Q4. What is the difference between an AI assistant and a traditional monitoring tool?**
+
+Monitoring tools collect metrics, logs, and alerts. An AI assistant can interpret that information, summarize findings, and suggest troubleshooting steps.
+
+**Q5. Can we use this assistant in production?**
+
+Yes, after adding proper

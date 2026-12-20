@@ -1,0 +1,430 @@
+# Lab 01: Claude API Integration Using Python
+
+## 1. Objective
+
+In this lab, we will integrate the Claude API with a Python application.
+
+We will learn how to:
+- Understand Claude API integration.
+- Create an Anthropic API key.
+- Configure API authentication.
+- Install the Anthropic Python SDK.
+- Send prompts to Claude.
+- Receive and process AI responses.
+- Handle API errors.
+- Build a simple AI assistant.
+
+## 2. Prerequisites
+
+Before starting, ensure you have:
+
+- Python 3.10 or later.
+- Basic Python knowledge.
+- VS Code or any Python IDE.
+- Internet connectivity.
+- An Anthropic API account.
+
+Official resources:
+
+- Anthropic Console: https://console.anthropic.com/
+- API Documentation: https://docs.anthropic.com/
+- Python SDK: https://github.com/anthropics/anthropic-sdk-python
+
+Note: API access and usage may require billing setup. API usage is separate from a Claude consumer subscription.
+
+## 3. Understand the Architecture
+
+Our application communicates with Claude through an HTTPS API request.
+
+```text
++-----------------------+
+|       User            |
+|                       |
+|  Enter Prompt         |
++-----------+-----------+
+            |
+            v
++-----------------------+
+| Python Application    |
+|                       |
+|  Read User Input      |
+|  Prepare API Request  |
++-----------+-----------+
+            |
+            v
++-----------------------+
+| Anthropic Python SDK  |
+|                       |
+|  API Authentication  |
+|  Send HTTP Request    |
++-----------+-----------+
+            |
+            v
++-----------------------+
+|      Claude API       |
+|                       |
+|  Process User Prompt  |
+|  Generate Response    |
++-----------+-----------+
+            |
+            v
++-----------------------+
+| Python Application    |
+|                       |
+|  Receive Response     |
+|  Display Output       |
++-----------------------+
+```
+
+## 4. Create Project Structure
+
+Create a project directory:
+
+```bash
+mkdir claude-api-integration
+cd claude-api-integration
+```
+
+Create the following structure:
+
+```text
+claude-api-integration/
+│
+├── app.py
+├── requirements.txt
+├── .env
+├── .gitignore
+└── README.md
+```
+
+## 5. Create Python Virtual Environment
+
+Create a virtual environment:
+
+```bash
+python -m venv venv
+```
+
+Activate it on Windows Git Bash:
+
+```bash
+source venv/Scripts/activate
+```
+
+Activate it on Linux:
+
+```bash
+source venv/bin/activate
+```
+
+Verify Python:
+
+```bash
+python --version
+```
+
+## 6. Install Required Packages
+
+Add the following to `requirements.txt`:
+
+```text
+anthropic
+python-dotenv
+```
+
+Install dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+Verify installation:
+
+```bash
+pip show anthropic
+```
+
+## 7. Generate Anthropic API Key
+
+Follow these steps:
+
+1. Open https://console.anthropic.com/.
+2. Sign in to your account.
+3. Navigate to API keys.
+4. Create a new API key.
+5. Copy the generated key.
+
+Never share your API key publicly.
+
+## 8. Configure Environment Variables
+
+Add your API key to `.env`:
+
+```env
+ANTHROPIC_API_KEY=your_api_key_here
+```
+
+Create `.gitignore`:
+
+```gitignore
+venv/
+.env
+__pycache__/
+*.pyc
+```
+
+Important: Never commit `.env` or expose API keys in GitHub repositories.
+
+## 9. Write Your First Claude API Application
+
+Create `app.py`:
+
+```python
+import os
+import anthropic
+from dotenv import load_dotenv
+
+# Load environment variables
+load_dotenv()
+
+# Read API key
+api_key = os.getenv("ANTHROPIC_API_KEY")
+
+if not api_key:
+    raise ValueError("ANTHROPIC_API_KEY is missing")
+
+# Initialize Claude client
+client = anthropic.Anthropic(
+    api_key=api_key
+)
+
+# Send request to Claude
+response = client.messages.create(
+    model="claude-sonnet-4-5",
+    max_tokens=500,
+    messages=[
+        {
+            "role": "user",
+            "content": "Explain what DevOps is in simple terms."
+        }
+    ]
+)
+
+# Display response
+for block in response.content:
+    if block.type == "text":
+        print(block.text)
+```
+
+Note: The model identifier is an example. Check Anthropic's current model documentation and use a model available to your API account.
+
+## 10. Execute the Application
+
+Run:
+
+```bash
+python app.py
+```
+
+Expected result:
+
+Claude generates an explanation of DevOps and returns it to the Python application.
+
+Your output may differ because AI responses are not deterministic.
+
+## 11. Understand the API Code
+
+### Initialize Claude Client
+
+```python
+client = anthropic.Anthropic(
+    api_key=api_key
+)
+```
+
+This creates an Anthropic API client using the configured API key.
+
+### Send Messages
+
+```python
+response = client.messages.create(
+    model="claude-sonnet-4-5",
+    max_tokens=500,
+    messages=[
+        {
+            "role": "user",
+            "content": "Explain what DevOps is."
+        }
+    ]
+)
+```
+
+Important parameters:
+
+| Parameter | Description |
+|---|---|
+| model | Claude model identifier |
+| max_tokens | Maximum tokens Claude can generate |
+| messages | Conversation messages |
+| role | Identifies the message sender |
+| content | Contains the prompt |
+
+### Read the Response
+
+```python
+for block in response.content:
+    if block.type == "text":
+        print(block.text)
+```
+
+Claude can return structured content blocks. We check for text blocks and print their content.
+
+## 12. Build an Interactive Claude Assistant
+
+Update `app.py`:
+
+```python
+import os
+import anthropic
+from dotenv import load_dotenv
+
+load_dotenv()
+
+client = anthropic.Anthropic(
+    api_key=os.getenv("ANTHROPIC_API_KEY")
+)
+
+print("Claude AI Assistant")
+print("Type exit to quit")
+
+while True:
+
+    user_input = input("\nYou: ")
+
+    if user_input.lower() == "exit":
+        print("Exiting Claude Assistant")
+        break
+
+    try:
+        response = client.messages.create(
+            model="claude-sonnet-4-5",
+            max_tokens=500,
+            messages=[
+                {
+                    "role": "user",
+                    "content": user_input
+                }
+            ]
+        )
+
+        for block in response.content:
+            if block.type == "text":
+                print("\nClaude:", block.text)
+
+    except anthropic.APIError as error:
+        print("API Error:", error)
+```
+
+Run:
+
+```bash
+python app.py
+```
+
+Example interaction:
+
+```text
+Claude AI Assistant
+Type exit to quit
+
+You: What is Terraform?
+
+Claude: Terraform is an Infrastructure as Code tool...
+
+You: What is Kubernetes?
+
+Claude: Kubernetes is a container orchestration platform...
+
+You: exit
+
+Exiting Claude Assistant
+```
+
+This version sends each prompt as an independent request. It does not retain conversation history.
+
+## 13. Common API Errors
+
+| Error | Possible Reason | Solution |
+|---|---|---|
+| AuthenticationError | Invalid API key | Verify API key |
+| RateLimitError | Too many requests | Apply rate limiting and retry |
+| APIConnectionError | Network issue | Check internet connectivity |
+| BadRequestError | Invalid API request | Validate request parameters |
+| PermissionError | API access or model permission issue | Check account and model access |
+
+Avoid printing API keys or sensitive request contents in production logs.
+
+## 14. DevOps Use Cases
+
+Once Claude API integration works, we can extend the application to support DevOps automation.
+
+Examples:
+
+1. Explain Terraform configurations.
+2. Analyze Kubernetes YAML files.
+3. Summarize application logs.
+4. Generate Dockerfiles.
+5. Explain GitHub Actions workflows.
+6. Analyze CI/CD pipeline failures.
+7. Generate Python automation scripts.
+8. Assist with infrastructure troubleshooting.
+
+Important: Start with read-only analysis. Add infrastructure-changing tools only after implementing authorization, validation, and human approval.
+
+## 15. Hands-on Exercises
+
+### Exercise 1
+
+Change the prompt to:
+
+```text
+Explain AWS IAM roles with a practical example.
+```
+
+### Exercise 2
+
+Ask Claude to explain a Terraform resource.
+
+### Exercise 3
+
+Ask Claude to analyze a Kubernetes deployment YAML file.
+
+### Exercise 4
+
+Modify the application to accept multiple prompts.
+
+### Exercise 5
+
+Add exception handling for missing API keys and API errors.
+
+### Exercise 6
+
+Create a reusable Python function:
+
+```python
+def ask_claude(prompt):
+    # Send prompt to Claude
+    # Return generated response
+    pass
+```
+
+## 16. Key Takeaways
+
+1. Claude API allows applications to interact with Claude programmatically.
+2. Anthropic provides an official Python SDK.
+3. API authentication uses an API key.
+4. Environment variables help protect credentials.
+5. The Messages API sends prompts and receives responses.
+6. Python applications can integrate Claude into DevOps workflows.
+7. API errors and rate limits must be handled properly.
+8. Production applications require security and authorization controls.
